@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIGNAL — Audio Analyzer</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="logo">SIGNAL</div>
+    <div class="logo-sub">Audio Analyzer — v0.1</div>
+  </header>
+
+  <div class="audio-type-toggle">
+    <button class="toggle-btn active" data-type="single">Single</button>
+    <button class="toggle-btn" data-type="stem">Stem</button>
+    <button class="toggle-btn" data-type="mix">Mix</button>
+  </div>
+
+  <div class="drop-zone" id="dropZone">
+    <span class="drop-icon" id="dropIcon">🎤</span>
+    <div class="drop-title" id="dropTitle">Drop a single audio track</div>
+    <div class="drop-hint" id="dropHint">e.g. <em>vocals</em>, <em>bass</em>, <em>guitar</em> — one instrument</div>
+    <div class="drop-formats">Accepts <em>MP3</em> · <em>WAV</em> · <em>AIFF</em> · <em>FLAC</em> · <em>OGG</em></div>
+    <button class="drop-btn" id="browseBtn">Browse file</button>
+    <input type="file" id="fileInput" accept=".mp3,.wav,.aif,.aiff,.flac,.ogg,audio/*">
+  </div>
+
+  <div class="file-list" id="fileList"></div>
+
+  <div class="footer-bar">
+    <div class="footer-dot"></div>
+    <div class="footer-text" id="footerText">Waiting for files — analysis coming next</div>
+  </div>
+
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
