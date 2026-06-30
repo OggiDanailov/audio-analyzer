@@ -34,10 +34,15 @@ document.querySelectorAll('.toggle-btn').forEach(btn => {
     document.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     audioType = btn.dataset.type;
+    document.documentElement.setAttribute('data-mode', audioType);
     const t = AUDIO_TYPES[audioType];
     dropIcon.textContent  = t.icon;
     dropTitle.textContent = t.title;
     dropHint.innerHTML    = t.hint;
+    files.clear();
+    fileList.innerHTML      = '';
+    analysisResults.innerHTML = '';
+    updateFooter();
   });
 });
 
@@ -224,6 +229,7 @@ function renderResult(id, data, errorMsg) {
     card.innerHTML = `
       <div class="result-header">
         <span class="result-filename">${esc(name)}</span>
+        ${data.detected_instrument && data.detected_instrument !== 'other' ? `<span class="instrument-tag">${esc(data.detected_instrument)} · ${Math.round((data.detection_confidence || 0) * 100)}%</span>` : ''}
         <span class="result-badge result-badge-ok">Analysis complete</span>
       </div>
       <div class="result-stats">${buildStats(data)}</div>
@@ -342,14 +348,14 @@ function buildSpectrumSVG(spectrum, uid, eqMoves) {
   return `<svg viewBox="0 0 ${VW} ${VH}" xmlns="http://www.w3.org/2000/svg" class="spectrum-svg" aria-hidden="true">
     <defs>
       <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%"   stop-color="var(--green)" stop-opacity="0.18"/>
-        <stop offset="100%" stop-color="var(--green)" stop-opacity="0"/>
+        <stop offset="0%"   stop-color="var(--accent)" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
       </linearGradient>
     </defs>
     ${dbGrid}
     ${freqGrid}
     <path d="${area}" fill="url(#${gradId})"/>
-    <path d="${line}" fill="none" stroke="var(--green)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
     ${buildEqMarkers(eqMoves, xOf, PT, PT + H)}
     <line x1="${PL}" y1="${PT}" x2="${PL}" y2="${PT + H}" stroke="var(--border2)" stroke-width="1"/>
     <line x1="${PL}" y1="${PT + H}" x2="${VW - PR}" y2="${PT + H}" stroke="var(--border2)" stroke-width="1"/>

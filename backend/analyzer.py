@@ -7,6 +7,91 @@ from scipy.interpolate import interp1d
 
 ALLOWED_EXTENSIONS = {".mp3", ".wav", ".aiff", ".aif", ".flac", ".ogg"}
 
+_INSTRUMENT_CATEGORIES = ['piano', 'guitar', 'bass', 'drums', 'vocals', 'synth', 'strings', 'other']
+
+
+def _detect_instrument(y_mono, sr):
+    """Rule-based instrument detection using spectral + temporal features."""
+    if np.sqrt(np.mean(y_mono ** 2)) < 1e-6:
+        return 'other', 0.0
+
+    centroid  = float(np.mean(librosa.feature.spectral_centroid(y=y_mono, sr=sr)))
+    rolloff   = float(np.mean(librosa.feature.spectral_rolloff(y=y_mono, sr=sr, roll_percent=0.85)))
+    zcr       = float(np.mean(librosa.feature.zero_crossing_rate(y_mono)))
+    bandwidth = float(np.mean(librosa.feature.spectral_bandwidth(y=y_mono, sr=sr)))
+
+    mfccs     = librosa.feature.mfcc(y=y_mono, sr=sr, n_mfcc=13)
+    mfcc_mean = np.mean(mfccs, axis=1)
+
+    duration   = float(librosa.get_duration(y=y_mono, sr=sr))
+    onsets     = librosa.onset.onset_detect(y=y_mono, sr=sr, units='time')
+    onset_rate = len(onsets) / max(duration, 1.0)
+
+    scores = {c: 0.0 for c in _INSTRUMENT_CATEGORIES}
+
+    # Bass: dominant low centroid + low rolloff
+    if centroid < 350:
+        scores['bass'] += 5.0
+    elif centroid < 600:
+        scores['bass'] += 2.5
+    if rolloff < 1200:
+        scores['bass'] += 2.0
+    elif rolloff < 2000:
+        scores['bass'] += 0.5
+    if zcr < 0.04:
+        scores['bass'] += 1.0
+
+    # Drums: high ZCR + high onset rate + high rolloff
+    if zcr > 0.15:
+        scores['drums'] += 4.0
+    elif zcr > 0.10:
+        scores['drums'] += 2.0
+    if onset_rate > 4.0:
+        scores['drums'] += 2.5
+    elif onset_rate > 2.5:
+        scores['drums'] += 1.0
+    if rolloff > 7000:
+        scores['drums'] += 1.5
+
+    # Synth: very low ZCR (pure/sustained waveform) + non-bass centroid
+    if zcr < 0.025 and centroid > 500:
+        scores['synth'] += 4.0
+    elif zcr < 0.04 and centroid > 800 and onset_rate < 2.0:
+        scores['synth'] += 2.0
+
+    # Strings: low ZCR + medium centroid + sparse onsets
+    if zcr < 0.05 and 300 < centroid < 3000 and onset_rate < 1.5:
+        scores['strings'] += 3.0
+    if onset_rate < 0.5 and zcr < 0.04:
+        scores['strings'] += 1.5
+
+    # Vocals: medium ZCR + formant-range centroid
+    if 0.04 < zcr < 0.14 and 250 < centroid < 2800:
+        scores['vocals'] += 2.5
+    if mfcc_mean[1] < -30:  # strong low-frequency spectral tilt, typical of voice
+        scores['vocals'] += 1.0
+
+    # Piano: wide bandwidth + medium centroid + medium ZCR
+    if 700 < centroid < 3500 and 0.035 < zcr < 0.10 and bandwidth > 2000:
+        scores['piano'] += 2.5
+    if onset_rate > 1.0 and 700 < centroid < 3500:
+        scores['piano'] += 0.5
+
+    # Guitar: medium centroid + ZCR, narrower bandwidth than piano
+    if 500 < centroid < 2800 and 0.04 < zcr < 0.12 and bandwidth < 2200:
+        scores['guitar'] += 1.5
+    if 600 < bandwidth < 2200 and 0.05 < zcr < 0.11:
+        scores['guitar'] += 0.5
+
+    best  = max(scores, key=scores.get)
+    total = sum(scores.values())
+
+    if total < 1.0 or scores[best] < 1.5:
+        return 'other', 0.3
+
+    confidence = min(scores[best] / total, 0.92)
+    return best, round(confidence, 2)
+
 
 def analyze_audio(file_path: str) -> dict:
     ext = os.path.splitext(file_path)[1].lower()
@@ -66,6 +151,8 @@ def analyze_audio(file_path: str) -> dict:
     # Noise floor — 10th percentile of the full spectrum magnitude
     noise_floor_db = float(np.percentile(mean_mag_db, 10))
 
+    detected_instrument, detection_confidence = _detect_instrument(y_mono, sr)
+
     return {
         "filename": os.path.basename(file_path),
         "duration": round(duration, 3),
@@ -76,4 +163,6 @@ def analyze_audio(file_path: str) -> dict:
         "stereo_width": round(float(stereo_width), 2),
         "frequency_spectrum": frequency_spectrum,
         "noise_floor_db": round(noise_floor_db, 2),
+        "detected_instrument": detected_instrument,
+        "detection_confidence": detection_confidence,
     }

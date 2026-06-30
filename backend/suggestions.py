@@ -52,6 +52,14 @@ def get_suggestions(analysis_data: dict, audio_type: str = 'single') -> dict:
         or '  No spectrum data available'
     )
 
+    instrument   = analysis_data.get('detected_instrument')
+    confidence   = analysis_data.get('detection_confidence', 0)
+    instrument_str = (
+        f"{instrument} ({confidence:.0%} confidence)"
+        if instrument and instrument != 'other'
+        else '—'
+    )
+
     user_message = f"""Here is the analysis for {type_context}:
 
 LOUDNESS & DYNAMICS
@@ -64,8 +72,9 @@ STEREO
   Channels:     {'Stereo' if analysis_data.get('channels') == 2 else 'Mono'}
 
 TECHNICAL
-  Sample Rate: {analysis_data.get('sample_rate', '—')} Hz
-  Duration:    {_fmt(analysis_data.get('duration'), 1)} s
+  Sample Rate:         {analysis_data.get('sample_rate', '—')} Hz
+  Duration:            {_fmt(analysis_data.get('duration'), 1)} s
+  Detected Instrument: {instrument_str}
 
 FREQUENCY BANDS (average magnitude)
 {bands_text}"""
