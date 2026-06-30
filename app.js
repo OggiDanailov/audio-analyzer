@@ -220,6 +220,7 @@ function renderResult(id, data, errorMsg) {
       </div>
       <div class="result-error">${esc(errorMsg)}</div>`;
   } else {
+    const s = data.suggestions;
     card.innerHTML = `
       <div class="result-header">
         <span class="result-filename">${esc(name)}</span>
@@ -228,11 +229,13 @@ function renderResult(id, data, errorMsg) {
       <div class="result-stats">${buildStats(data)}</div>
       <div class="result-chart">
         <div class="result-chart-title">Frequency Spectrum</div>
-        ${buildSpectrumSVG(data.frequency_spectrum, id)}
+        ${buildSpectrumSVG(data.frequency_spectrum, id, s && s.eq_moves)}
+        ${s && s.eq_moves && s.eq_moves.length ? buildEqLegend() : ''}
       </div>
-      ${data.suggestions ? `<div class="result-suggestions">
+      ${s && s.compression ? buildCompressionBlock(s.compression) : ''}
+      ${s && s.summary ? `<div class="result-suggestions">
         <div class="result-suggestions-title">Engineer Notes</div>
-        <div class="result-suggestions-body">${esc(data.suggestions)}</div>
+        <div class="result-suggestions-body">${esc(s.summary)}</div>
       </div>` : ''}`;
   }
 
@@ -299,7 +302,7 @@ function buildStats(data) {
     </div>`).join('');
 }
 
-function buildSpectrumSVG(spectrum, uid) {
+function buildSpectrumSVG(spectrum, uid, eqMoves) {
   const PL = 44, PR = 12, PT = 16, PB = 30;
   const VW = 760, VH = 200;
   const W = VW - PL - PR;
@@ -347,7 +350,95 @@ function buildSpectrumSVG(spectrum, uid) {
     ${freqGrid}
     <path d="${area}" fill="url(#${gradId})"/>
     <path d="${line}" fill="none" stroke="var(--green)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${buildEqMarkers(eqMoves, xOf, PT, PT + H)}
     <line x1="${PL}" y1="${PT}" x2="${PL}" y2="${PT + H}" stroke="var(--border2)" stroke-width="1"/>
     <line x1="${PL}" y1="${PT + H}" x2="${VW - PR}" y2="${PT + H}" stroke="var(--border2)" stroke-width="1"/>
   </svg>`;
+}
+
+function buildEqMarkers(eqMoves, xOf, PT, bY) {
+  if (!eqMoves || !eqMoves.length) return '';
+  const COLOR = { subtle: '#eab308', moderate: '#f97316', significant: '#ef4444' };
+  const MY = PT + 15;
+  const TH = 7, TW = 5;
+  return eqMoves.map(move => {
+    const x = xOf(move.frequency);
+    if (!isFinite(x)) return '';
+    const color = COLOR[move.severity] || 'var(--orange)';
+    const isBoost = (move.gain_db || 0) >= 0;
+    const triPts = isBoost
+      ? `${x.toFixed(1)},${(MY - TH).toFixed(1)} ${(x - TW).toFixed(1)},${(MY + TH).toFixed(1)} ${(x + TW).toFixed(1)},${(MY + TH).toFixed(1)}`
+      : `${x.toFixed(1)},${(MY + TH).toFixed(1)} ${(x - TW).toFixed(1)},${(MY - TH).toFixed(1)} ${(x + TW).toFixed(1)},${(MY - TH).toFixed(1)}`;
+    const lineY1 = (MY + TH + 2).toFixed(1);
+    const freqLbl = move.frequency >= 1000
+      ? `${move.frequency % 1000 === 0 ? move.frequency / 1000 : (move.frequency / 1000).toFixed(1)}k`
+      : `${move.frequency}`;
+    const gainLbl = `${(move.gain_db || 0) >= 0 ? '+' : ''}${move.gain_db}dB`;
+    const title = `${freqLbl}Hz ${gainLbl} (${move.type || 'bell'}, Q${move.q || 1.4}) — ${move.severity || 'moderate'}\n${move.reason || ''}`;
+    return `<g><title>${esc(title)}</title><line x1="${x.toFixed(1)}" y1="${lineY1}" x2="${x.toFixed(1)}" y2="${bY.toFixed(1)}" stroke="${color}" stroke-width="1" stroke-dasharray="3,3" opacity="0.4"/><polygon points="${triPts}" fill="${color}" opacity="0.85"/></g>`;
+  }).join('');
+}
+
+function buildEqLegend() {
+  return `<div class="eq-legend">
+    <span class="eq-legend-item"><span class="eq-legend-tri" style="color:#eab308">▲</span>Subtle</span>
+    <span class="eq-legend-item"><span class="eq-legend-tri" style="color:#f97316">▲</span>Moderate</span>
+    <span class="eq-legend-item"><span class="eq-legend-tri" style="color:#ef4444">▲</span>Significant</span>
+    <span class="eq-legend-div"></span>
+    <span class="eq-legend-note">▲ = boost &nbsp;·&nbsp; ▼ = cut</span>
+  </div>`;
+}
+
+function buildCompressionCurve(compression) {
+  const VW = 160, VH = 100;
+  const PL = 4, PR = 4, PT = 4, PB = 14;
+  const W = VW - PL - PR, H = VH - PT - PB;
+  const IN_MIN = -60, IN_MAX = 0;
+  const xOf = db => PL + (db - IN_MIN) / (IN_MAX - IN_MIN) * W;
+  const yOf = db => PT + (1 - (db - IN_MIN) / (IN_MAX - IN_MIN)) * H;
+  const thresh = typeof compression.threshold_db === 'number' ? compression.threshold_db : -18;
+  const ratioNum = parseFloat((compression.ratio || '4:1').split(':')[0]) || 4;
+  const outAtMax = thresh + (IN_MAX - thresh) / ratioNum;
+  const p1 = `${xOf(IN_MIN).toFixed(1)},${yOf(IN_MIN).toFixed(1)}`;
+  const p2 = `${xOf(thresh).toFixed(1)},${yOf(thresh).toFixed(1)}`;
+  const p3 = `${xOf(IN_MAX).toFixed(1)},${yOf(outAtMax).toFixed(1)}`;
+  const thX = xOf(thresh).toFixed(1);
+  const bY  = (PT + H).toFixed(1);
+  const unityPts = `${xOf(IN_MIN).toFixed(1)},${yOf(IN_MIN).toFixed(1)} ${xOf(IN_MAX).toFixed(1)},${yOf(IN_MAX).toFixed(1)}`;
+  return `<svg viewBox="0 0 ${VW} ${VH}" class="comp-curve-svg" aria-hidden="true">
+    <polyline points="${unityPts}" fill="none" stroke="var(--border2)" stroke-width="0.75" stroke-dasharray="2,3"/>
+    <line x1="${thX}" y1="${PT}" x2="${thX}" y2="${bY}" stroke="var(--text3)" stroke-width="0.75" stroke-dasharray="2,2"/>
+    <polyline points="${p1} ${p2} ${p3}" fill="none" stroke="var(--green)" stroke-width="1.5" stroke-linejoin="round"/>
+    <line x1="${PL}" y1="${PT}" x2="${PL}" y2="${bY}" stroke="var(--border2)" stroke-width="0.75"/>
+    <line x1="${PL}" y1="${bY}" x2="${xOf(IN_MAX).toFixed(1)}" y2="${bY}" stroke="var(--border2)" stroke-width="0.75"/>
+    <text x="${thX}" y="${parseFloat(bY) + 10}" text-anchor="middle" class="chart-label" font-size="8">${esc(String(thresh))}</text>
+  </svg>`;
+}
+
+function buildCompressionBlock(compression) {
+  if (!compression) return '';
+  const sev = compression.severity || 'moderate';
+  const sevLabel = sev.charAt(0).toUpperCase() + sev.slice(1);
+  const mg = compression.makeup_gain_db;
+  const params = [
+    { label: 'Ratio',     value: compression.ratio || '—' },
+    { label: 'Threshold', value: typeof compression.threshold_db === 'number' ? `${compression.threshold_db} dB` : '—' },
+    { label: 'Attack',    value: compression.attack_ms != null ? `${compression.attack_ms} ms` : '—' },
+    { label: 'Release',   value: compression.release_ms != null ? `${compression.release_ms} ms` : '—' },
+    { label: 'Makeup',    value: mg != null ? `${mg >= 0 ? '+' : ''}${mg} dB` : '—' },
+  ];
+  const paramsHtml = params.map(p =>
+    `<div class="comp-param"><span class="comp-param-label">${esc(p.label)}</span><span class="comp-param-value">${esc(String(p.value))}</span></div>`
+  ).join('');
+  return `<div class="compression-block">
+    <div class="compression-header">
+      <span class="result-suggestions-title">Compression</span>
+      <span class="severity-badge sev-${esc(sev)}">${esc(sevLabel)}</span>
+    </div>
+    <div class="compression-body">
+      <div class="compression-params">${paramsHtml}</div>
+      <div class="compression-curve">${buildCompressionCurve(compression)}</div>
+    </div>
+    ${compression.reason ? `<div class="compression-reason">${esc(compression.reason)}</div>` : ''}
+  </div>`;
 }
