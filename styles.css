@@ -17,6 +17,22 @@
   --text: #1a1a2e;
   --text2: #5a5a88;
   --text3: #b0b0cc;
+  /* mode accent — overridden by [data-mode] below */
+  --accent: #00a878;
+  --accent-glow: rgba(0, 168, 120, 0.07);
+}
+
+[data-mode="single"] {
+  --accent: #00a878;
+  --accent-glow: rgba(0, 168, 120, 0.07);
+}
+[data-mode="stem"] {
+  --accent: #0ea5e9;
+  --accent-glow: rgba(14, 165, 233, 0.07);
+}
+[data-mode="mix"] {
+  --accent: #8b5cf6;
+  --accent-glow: rgba(139, 92, 246, 0.07);
 }
 
 body {
@@ -32,7 +48,7 @@ body::before {
   top: -200px; left: 50%;
   transform: translateX(-50%);
   width: 800px; height: 400px;
-  background: radial-gradient(ellipse, rgba(0,168,120,0.07) 0%, transparent 65%);
+  background: radial-gradient(ellipse, var(--accent-glow) 0%, transparent 65%);
   pointer-events: none;
 }
 
@@ -97,7 +113,7 @@ header {
 .toggle-btn:last-child { border-right: none; }
 .toggle-btn:hover { background: var(--surface2); color: var(--text); }
 .toggle-btn.active {
-  background: var(--green);
+  background: var(--accent);
   color: #fff;
 }
 
@@ -142,7 +158,7 @@ header {
   color: var(--text2);
   letter-spacing: 1px;
 }
-.drop-hint em { font-style: normal; color: var(--green); }
+.drop-hint em { font-style: normal; color: var(--accent); }
 
 .drop-formats {
   font-family: 'DM Mono', monospace;
@@ -167,7 +183,7 @@ header {
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
 }
-.drop-btn:hover { border-color: var(--green); color: var(--green); }
+.drop-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 #fileInput { display: none; }
 
@@ -295,6 +311,21 @@ header {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.instrument-tag {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.58rem;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  background: var(--surface2);
+  color: var(--text2);
+  border: 1px solid var(--border2);
+  border-radius: 1px;
+  flex-shrink: 0;
 }
 
 .result-badge {
