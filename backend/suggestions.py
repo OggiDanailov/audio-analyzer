@@ -1,4 +1,6 @@
+import json
 import math
+import re
 import os
 from dotenv import load_dotenv
 import anthropic
@@ -36,7 +38,7 @@ def _band_summary(spectrum):
     return result
 
 
-def get_suggestions(analysis_data: dict, audio_type: str = 'single') -> str:
+def get_suggestions(analysis_data: dict, audio_type: str = 'single') -> dict:
     type_context = {
         'single': 'a single instrument or vocal track',
         'stem':   'a stem (group of instruments, e.g. drums bus, synth bus)',
@@ -66,25 +68,40 @@ TECHNICAL
   Duration:    {_fmt(analysis_data.get('duration'), 1)} s
 
 FREQUENCY BANDS (average magnitude)
-{bands_text}
+{bands_text}"""
 
-Give me specific, actionable mixing and mastering suggestions to improve this audio. Be direct and use producer-grade language."""
+    system_prompt = """You are an expert mix engineer and music producer with 20+ years of experience. Analyze the audio measurements and return ONLY a valid JSON object. No preamble, no explanation, no markdown fences — just the JSON.
 
-    system_prompt = """You are an expert mix engineer and music producer with 20+ years of experience across all genres. You give precise, actionable, DAW-agnostic suggestions.
+Required structure:
+{
+  "eq_moves": [
+    {
+      "frequency": <number Hz>,
+      "gain_db": <number, negative=cut positive=boost>,
+      "q": <number 0.5-4.0>,
+      "type": "<bell|high_shelf|low_shelf|high_pass|low_pass>",
+      "severity": "<subtle|moderate|significant>",
+      "reason": "<one sentence explaining why>"
+    }
+  ],
+  "compression": {
+    "ratio": "<X:1 string>",
+    "attack_ms": <number>,
+    "release_ms": <number>,
+    "threshold_db": <number, negative>,
+    "makeup_gain_db": <number>,
+    "severity": "<subtle|moderate|significant>",
+    "reason": "<one sentence explaining why>"
+  },
+  "summary": "<2-3 sentences: overall assessment and top priority>"
+}
 
-Your role varies by audio type:
-- Single track: focus on EQ, compression, saturation, and fit within a mix
-- Stem: focus on bus processing, glue compression, and inter-stem relationships
-- Full mix: focus on overall balance, loudness targets for streaming platforms, and mastering moves
-
-When giving suggestions:
-- Be direct and specific: name frequencies, dB values, ratios, attack/release ranges
-- Explain briefly WHY each suggestion matters
-- Flag the most critical issues first
-- Keep suggestions achievable without specific plugins (DAW-agnostic)
-- Use plain text only: no markdown symbols like ** or ## or * bullets
-- Number each suggestion (1. 2. 3. etc.)
-- Aim for 4-6 focused suggestions total"""
+Rules:
+- Include 3-6 EQ moves based on the frequency band data provided
+- severity: subtle = minor refinement, moderate = clearly audible issue, significant = critical problem that must be fixed
+- All numbers must be JSON numbers (not strings), except ratio which is a string like "4:1"
+- Tailor advice to the audio type (single track vs stem vs full mix)
+- Return nothing but the JSON object"""
 
     client = anthropic.Anthropic()
     message = client.messages.create(
@@ -93,4 +110,8 @@ When giving suggestions:
         system=system_prompt,
         messages=[{'role': 'user', 'content': user_message}],
     )
-    return message.content[0].text
+
+    text = message.content[0].text.strip()
+    text = re.sub(r'^```(?:json)?\s*\n?', '', text)
+    text = re.sub(r'\n?```\s*$', '', text)
+    return json.loads(text.strip())

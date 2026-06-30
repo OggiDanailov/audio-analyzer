@@ -453,6 +453,46 @@ header {
   fill: var(--text3);
 }
 
+/* ── EQ MARKER LEGEND ── */
+.eq-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.eq-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'DM Mono', monospace;
+  font-size: 0.6rem;
+  letter-spacing: 1px;
+  color: var(--text3);
+}
+
+.eq-legend-tri {
+  font-size: 0.52rem;
+  line-height: 1;
+}
+
+.eq-legend-div {
+  width: 1px;
+  height: 10px;
+  background: var(--border2);
+  flex-shrink: 0;
+}
+
+.eq-legend-note {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.6rem;
+  letter-spacing: 1px;
+  color: var(--text3);
+  margin-left: auto;
+}
+
 /* ── ENGINEER NOTES (AI suggestions) ── */
 .result-suggestions {
   padding: 20px;
@@ -473,7 +513,83 @@ header {
   font-size: 0.72rem;
   line-height: 1.75;
   color: var(--text2);
-  white-space: pre-wrap;
+}
+
+/* ── COMPRESSION BLOCK ── */
+.compression-block {
+  padding: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.compression-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.severity-badge {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.58rem;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border: 1px solid;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+.sev-subtle      { color: #eab308; border-color: rgba(234,179,8,0.4); }
+.sev-moderate    { color: #f97316; border-color: rgba(249,115,22,0.4); }
+.sev-significant { color: #ef4444; border-color: rgba(239,68,68,0.4); }
+
+.compression-body {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.compression-params {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.comp-param {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comp-param-label {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.6rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+.comp-param-value {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.1rem;
+  letter-spacing: 1px;
+  color: var(--text);
+  line-height: 1;
+}
+
+.compression-curve { flex-shrink: 0; }
+
+.comp-curve-svg {
+  width: 160px;
+  height: auto;
+  display: block;
+}
+
+.compression-reason {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.68rem;
+  line-height: 1.65;
+  color: var(--text2);
 }
 
 /* ── TOAST ── */
