@@ -242,10 +242,19 @@ function renderResult(id, data, errorMsg) {
       ${s && s.summary ? `<div class="result-suggestions">
         <div class="result-suggestions-title">Engineer Notes</div>
         <div class="result-suggestions-body">${esc(s.summary)}</div>
-      </div>` : ''}`;
+      </div>` : ''}
+      <div class="ref-zone">
+        <button class="ref-zone-btn">+ Add Reference Track</button>
+        <div class="ref-dropzone" style="display:none">
+          Drop reference track here &nbsp;·&nbsp;
+          <span class="ref-browse-link">browse</span>
+          <input type="file" class="ref-file-input" accept=".mp3,.wav,.aif,.aiff,.flac,.ogg,audio/*" style="display:none">
+        </div>
+      </div>`;
   }
 
   analysisResults.appendChild(card);
+  if (!errorMsg) attachRefZone(card, id);
 }
 
 function buildStats(data) {
@@ -447,4 +456,186 @@ function buildCompressionBlock(compression) {
     </div>
     ${compression.reason ? `<div class="compression-reason">${esc(compression.reason)}</div>` : ''}
   </div>`;
+}
+
+// ─── REFERENCE TRACK ────────────────────────────────────────────────────────
+
+function attachRefZone(card, id) {
+  const btn       = card.querySelector('.ref-zone-btn');
+  const zone      = card.querySelector('.ref-dropzone');
+  const fileInput = card.querySelector('.ref-file-input');
+  if (!btn || !zone || !fileInput) return;
+
+  btn.addEventListener('click', () => {
+    btn.style.display = 'none';
+    zone.style.display = 'flex';
+  });
+
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  ['dragleave', 'dragend'].forEach(ev => zone.addEventListener(ev, () => zone.classList.remove('dragover')));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) processReferenceFile(id, f, zone);
+  });
+
+  zone.querySelector('.ref-browse-link').addEventListener('click', e => {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files[0];
+    if (f) processReferenceFile(id, f, zone);
+    fileInput.value = '';
+  });
+}
+
+async function processReferenceFile(id, refFile, zoneEl) {
+  const ext = '.' + refFile.name.split('.').pop().toLowerCase();
+  if (!ACCEPTED_EXT.includes(ext)) {
+    zoneEl.innerHTML = `<span class="ref-zone-error">Unsupported format: ${esc(ext)}</span>`;
+    return;
+  }
+  const entry = files.get(id);
+  if (!entry) return;
+
+  zoneEl.innerHTML = '<span class="ref-zone-loading">Comparing…</span>';
+
+  const formData = new FormData();
+  formData.append('file', entry.file);
+  formData.append('reference', refFile);
+  formData.append('audio_type', audioType);
+
+  try {
+    const res  = await fetch('http://127.0.0.1:5000/compare', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) {
+      zoneEl.innerHTML = `<span class="ref-zone-error">${esc(data.error || 'Comparison failed')}</span>`;
+      return;
+    }
+    renderComparison(id, data, refFile.name, zoneEl);
+  } catch {
+    zoneEl.innerHTML = `<span class="ref-zone-error">Could not reach backend</span>`;
+  }
+}
+
+function renderComparison(id, data, refName, zoneEl) {
+  document.querySelector(`[data-compare-id="${id}"]`)?.remove();
+
+  const s     = data.suggestions;
+  const delta = data.delta || {};
+  const card  = document.createElement('div');
+  card.className = 'comparison-card';
+  card.dataset.compareId = id;
+
+  card.innerHTML = `
+    <div class="result-header">
+      <span class="result-filename">Reference Comparison</span>
+      <span class="result-badge result-badge-ok">vs. ${esc(refName)}</span>
+    </div>
+    <div class="result-stats">${buildDeltaStats(delta)}</div>
+    <div class="result-chart">
+      <div class="result-chart-title">Spectrum Overlay</div>
+      ${buildComparisonSVG(data.user.frequency_spectrum, data.reference.frequency_spectrum, 'cmp' + id, s && s.eq_moves)}
+      ${s && s.eq_moves && s.eq_moves.length ? buildEqLegend() : ''}
+      <div class="compare-legend">
+        <span class="compare-legend-item">
+          <span class="compare-legend-line" style="border-color:var(--accent)"></span>Your track
+        </span>
+        <span class="compare-legend-item">
+          <span class="compare-legend-line compare-legend-line--dashed" style="border-color:var(--text3)"></span>Reference
+        </span>
+      </div>
+    </div>
+    ${s && s.compression ? buildCompressionBlock(s.compression) : ''}
+    ${s && s.summary ? `<div class="result-suggestions">
+      <div class="result-suggestions-title">Reference Notes</div>
+      <div class="result-suggestions-body">${esc(s.summary)}</div>
+    </div>` : ''}`;
+
+  const original = analysisResults.querySelector(`[data-result-id="${id}"]`);
+  if (original) {
+    original.after(card);
+  } else {
+    analysisResults.appendChild(card);
+  }
+
+  if (zoneEl) {
+    zoneEl.closest('.ref-zone').style.display = 'none';
+  }
+}
+
+function buildDeltaStats(delta) {
+  const fmt = v => {
+    if (v == null || !isFinite(v)) return { text: '—', cls: '' };
+    return { text: `${v > 0 ? '+' : ''}${v.toFixed(1)}`, cls: v > 0 ? 'delta-pos' : v < 0 ? 'delta-neg' : '' };
+  };
+  const items = [
+    { label: 'LUFS Δ',  val: delta.lufs_delta,         unit: 'LUFS' },
+    { label: 'RMS Δ',   val: delta.rms_delta,           unit: 'dB'   },
+    { label: 'Width Δ', val: delta.stereo_width_delta,  unit: '%'    },
+  ];
+  return items.map(({ label, val, unit }) => {
+    const { text, cls } = fmt(val);
+    return `<div class="stat-card">
+      <div class="stat-label">${label}</div>
+      <div class="stat-value-row">
+        <span class="stat-value ${cls}">${text}</span>
+        ${text !== '—' ? `<span class="stat-unit">${unit}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function buildComparisonSVG(userSpectrum, refSpectrum, uid, eqMoves) {
+  if (!userSpectrum || !userSpectrum.length || !refSpectrum || !refSpectrum.length) return '';
+  const PL = 44, PR = 12, PT = 16, PB = 30;
+  const VW = 760, VH = 200;
+  const W = VW - PL - PR, H = VH - PT - PB;
+  const DB_MIN = -80, DB_MAX = 0;
+  const LOG_MIN = Math.log10(20);
+  const LOG_RANGE = Math.log10(20000) - LOG_MIN;
+  const gradId = `cmpg${uid}`;
+
+  const xOf = f  => PL + (Math.log10(Math.max(f, 20)) - LOG_MIN) / LOG_RANGE * W;
+  const yOf = db => PT + (1 - (Math.max(DB_MIN, Math.min(DB_MAX, db)) - DB_MIN) / (DB_MAX - DB_MIN)) * H;
+
+  const userPts = userSpectrum.map(p => `${xOf(p.frequency).toFixed(1)},${yOf(p.magnitude_db).toFixed(1)}`);
+  const refPts  = refSpectrum.map(p =>  `${xOf(p.frequency).toFixed(1)},${yOf(p.magnitude_db).toFixed(1)}`);
+
+  const bY      = (PT + H).toFixed(1);
+  const gapPath = `M ${userPts.join(' L ')} L ${[...refPts].reverse().join(' L ')} Z`;
+  const userLine = `M ${userPts.join(' L ')}`;
+  const refLine  = `M ${refPts.join(' L ')}`;
+
+  const dbGrid = [0, -20, -40, -60, -80].map(db => {
+    const y = yOf(db).toFixed(1);
+    return `<line x1="${PL}" y1="${y}" x2="${VW - PR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>
+            <text x="${PL - 6}" y="${y}" text-anchor="end" dominant-baseline="middle" class="chart-label">${db}</text>`;
+  }).join('');
+
+  const freqGrid = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].map(f => {
+    const x = xOf(f).toFixed(1);
+    const lbl = f >= 1000 ? `${f / 1000}k` : `${f}`;
+    const gl = f > 20 ? `<line x1="${x}" y1="${PT}" x2="${x}" y2="${PT + H}" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,4"/>` : '';
+    return `${gl}<text x="${x}" y="${PT + H + 16}" text-anchor="middle" class="chart-label">${lbl}</text>`;
+  }).join('');
+
+  return `<svg viewBox="0 0 ${VW} ${VH}" xmlns="http://www.w3.org/2000/svg" class="spectrum-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%"   stop-color="var(--accent)" stop-opacity="0.07"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    ${dbGrid}
+    ${freqGrid}
+    <path d="${gapPath}" fill="url(#${gradId})" fill-rule="evenodd"/>
+    <path d="${refLine}"  fill="none" stroke="var(--text3)" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5,3"/>
+    <path d="${userLine}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${buildEqMarkers(eqMoves, xOf, PT, PT + H)}
+    <line x1="${PL}" y1="${PT}" x2="${PL}" y2="${bY}" stroke="var(--border2)" stroke-width="1"/>
+    <line x1="${PL}" y1="${bY}" x2="${VW - PR}" y2="${bY}" stroke="var(--border2)" stroke-width="1"/>
+  </svg>`;
 }

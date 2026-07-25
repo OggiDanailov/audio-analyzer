@@ -27,6 +27,13 @@ def _detect_instrument(y_mono, sr):
     onsets     = librosa.onset.onset_detect(y=y_mono, sr=sr, units='time')
     onset_rate = len(onsets) / max(duration, 1.0)
 
+    print(
+        f"[instrument] centroid={centroid:.0f}Hz  rolloff={rolloff:.0f}Hz  "
+        f"zcr={zcr:.4f}  onset_rate={onset_rate:.2f}/s  "
+        f"mfcc[1]={mfcc_mean[1]:.1f}  bandwidth={bandwidth:.0f}Hz",
+        flush=True,
+    )
+
     scores = {c: 0.0 for c in _INSTRUMENT_CATEGORIES}
 
     # Bass: dominant low centroid + low rolloff
@@ -41,20 +48,26 @@ def _detect_instrument(y_mono, sr):
     if zcr < 0.04:
         scores['bass'] += 1.0
 
-    # Drums: high ZCR + high onset rate + high rolloff
+    # Drums: transient-rich — fast onsets, elevated ZCR, wide rolloff.
+    # Thresholds are intentionally lower than "obvious" to catch mixed kits.
     if zcr > 0.15:
-        scores['drums'] += 4.0
+        scores['drums'] += 5.0
     elif zcr > 0.10:
+        scores['drums'] += 3.5
+    elif zcr > 0.08:
         scores['drums'] += 2.0
-    if onset_rate > 4.0:
+    if onset_rate > 3.0:
+        scores['drums'] += 4.0
+    elif onset_rate > 1.5 and zcr > 0.05:
+        scores['drums'] += 2.0
+    if rolloff > 5000:
         scores['drums'] += 2.5
-    elif onset_rate > 2.5:
+    elif rolloff > 3000:
         scores['drums'] += 1.0
-    if rolloff > 7000:
-        scores['drums'] += 1.5
 
-    # Synth: very low ZCR (pure/sustained waveform) + non-bass centroid
-    if zcr < 0.025 and centroid > 500:
+    # Synth: very low ZCR (pure/sustained waveform) + non-bass centroid.
+    # onset_rate guard: note attacks at ≥1.5/s suggest piano, not a synth pad.
+    if zcr < 0.025 and centroid > 500 and onset_rate < 1.5:
         scores['synth'] += 4.0
     elif zcr < 0.04 and centroid > 800 and onset_rate < 2.0:
         scores['synth'] += 2.0
@@ -68,14 +81,19 @@ def _detect_instrument(y_mono, sr):
     # Vocals: medium ZCR + formant-range centroid
     if 0.04 < zcr < 0.14 and 250 < centroid < 2800:
         scores['vocals'] += 2.5
-    if mfcc_mean[1] < -30:  # strong low-frequency spectral tilt, typical of voice
+    if mfcc_mean[1] < -30:
         scores['vocals'] += 1.0
 
-    # Piano: wide bandwidth + medium centroid + medium ZCR
-    if 700 < centroid < 3500 and 0.035 < zcr < 0.10 and bandwidth > 2000:
+    # Piano: tightened ZCR upper bound (0.085) so drum ZCR range (>0.08) doesn't
+    # trigger this; onset bonus capped below 3/s so fast drum patterns don't apply.
+    if 700 < centroid < 3500 and 0.05 < zcr < 0.085 and bandwidth > 2000:
         scores['piano'] += 2.5
-    if onset_rate > 1.0 and 700 < centroid < 3500:
+    if 1.0 < onset_rate < 3.0 and 700 < centroid < 3500:
         scores['piano'] += 0.5
+    # Piano fallback: dark, smooth, sustained passages (soft dynamics / low register)
+    # that fall below the main ZCR floor but aren't synth-flat.
+    if 700 < centroid < 1200 and rolloff < 2000 and 0.015 < zcr < 0.05:
+        scores['piano'] += 2.0
 
     # Guitar: medium centroid + ZCR, narrower bandwidth than piano
     if 500 < centroid < 2800 and 0.04 < zcr < 0.12 and bandwidth < 2200:
@@ -83,14 +101,56 @@ def _detect_instrument(y_mono, sr):
     if 600 < bandwidth < 2200 and 0.05 < zcr < 0.11:
         scores['guitar'] += 0.5
 
-    best  = max(scores, key=scores.get)
-    total = sum(scores.values())
+    best         = max(scores, key=scores.get)
+    total        = sum(scores.values())
+    sorted_vals  = sorted(scores.values(), reverse=True)
+    second       = sorted_vals[1] if len(sorted_vals) > 1 else 0.0
+
+    by_score = dict(sorted(scores.items(), key=lambda kv: -kv[1]))
+    print(f"[instrument] scores={by_score}", flush=True)
 
     if total < 1.0 or scores[best] < 1.5:
+        print("[instrument] → other (total/best too low)", flush=True)
+        return 'other', 0.3
+
+    # Reject ambiguous calls: winner must be ≥1.5× the runner-up
+    if second > 0 and scores[best] / second < 1.5:
+        print(
+            f"[instrument] → other (not dominant: "
+            f"{best}={scores[best]:.1f} vs second={second:.1f})",
+            flush=True,
+        )
         return 'other', 0.3
 
     confidence = min(scores[best] / total, 0.92)
+    print(f"[instrument] → {best} ({confidence:.0%})", flush=True)
     return best, round(confidence, 2)
+
+
+def compute_delta(user_analysis: dict, ref_analysis: dict) -> dict:
+    """Return per-field deltas: ref − user (positive means reference is higher)."""
+    def _safe(a, b):
+        try:
+            fa, fb = float(a), float(b)
+            if np.isfinite(fa) and np.isfinite(fb):
+                return round(fb - fa, 2)
+        except (TypeError, ValueError):
+            pass
+        return None
+
+    user_map = {p['frequency']: p['magnitude_db'] for p in user_analysis.get('frequency_spectrum', [])}
+    ref_map  = {p['frequency']: p['magnitude_db'] for p in ref_analysis.get('frequency_spectrum',  [])}
+    freq_delta = [
+        {'frequency': f, 'delta_db': round(ref_map[f] - u_db, 2)}
+        for f, u_db in sorted(user_map.items()) if f in ref_map
+    ]
+
+    return {
+        'lufs_delta':               _safe(user_analysis.get('lufs'),         ref_analysis.get('lufs')),
+        'rms_delta':                _safe(user_analysis.get('rms_db'),       ref_analysis.get('rms_db')),
+        'stereo_width_delta':       _safe(user_analysis.get('stereo_width'), ref_analysis.get('stereo_width')),
+        'frequency_spectrum_delta': freq_delta,
+    }
 
 
 def analyze_audio(file_path: str) -> dict:
